@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Circuit to Win It!</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        /* Millionaire Theme Colors */
+        :root {
+            --mil-blue: #020b1c;
+            --mil-blue-light: #0f1c3f;
+            --mil-gold: #d4af37;
+            --mil-orange: #ff9900;
+        }
+
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            font-family: 'Verdana', sans-serif; 
+            background: radial-gradient(circle at center, #0f1c3f 0%, #000000 100%);
+            color: white;
+            user-select: none;
+            touch-action: none;
+        }
+
+        #canvas-container { width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 20; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; }
+        .interactive { pointer-events: auto; }
+
+        .hex-btn {
+            background: linear-gradient(to bottom, #1e3b8a, #0f172a);
+            border: 2px solid #64748b;
+            position: relative;
+            transition: all 0.2s;
+            clip-path: polygon(5% 0, 95% 0, 100% 50%, 95% 100%, 5% 100%, 0% 50%);
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            padding-left: 1.5rem;
+            color: white;
+            font-weight: 600;
+            text-shadow: 1px 1px 2px black;
+        }
+        .hex-btn:hover:not(:disabled) {
+            background: linear-gradient(to bottom, #3b82f6, #1e40af);
+            border-color: #d4af37;
+            transform: scale(1.02);
+            cursor: pointer;
+        }
+        .hex-btn.selected {
+            background: linear-gradient(to bottom, #d97706, #b45309);
+            border-color: white;
+        }
+        .hex-btn.correct { background: linear-gradient(to bottom, #22c55e, #15803d) !important; border-color: #86efac !important; animation: pulse-green 0.5s infinite alternate; }
+        .hex-btn.wrong { background: linear-gradient(to bottom, #ef4444, #991b1b) !important; border-color: #fca5a5 !important; }
+        .hex-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .ladder-row { display: flex; justify-content: space-between; font-size: 0.70rem; color: #d4af37; padding: 1px 6px; margin-bottom: 1px; border-radius: 2px; background: rgba(0,0,0,0.5); }
+        .ladder-row.active { background-color: #d4af37; color: black; font-weight: bold; box-shadow: 0 0 8px #d4af37; transform: scale(1.05); }
+        .ladder-row.completed { color: #22c55e; }
+        .ladder-row.milestone { color: #ffffff; border: 1px solid rgba(212, 175, 55, 0.4); background: rgba(30, 58, 138, 0.4); }
+
+        .lifeline-btn { width: 50px; height: 35px; border-radius: 20px; border: 2px solid #a1a1aa; background: radial-gradient(circle, #1e3b8a 0%, #0f172a 100%); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s; }
+        .lifeline-btn.used { position: relative; opacity: 0.6; cursor: not-allowed; }
+        .lifeline-btn.used::after, .lifeline-btn.used::before { content: ''; position: absolute; top: 50%; left: 50%; width: 100%; height: 2px; background: red; transform: translate(-50%, -50%) rotate(-45deg); }
+        .lifeline-btn.used::before { transform: translate(-50%, -50%) rotate(45deg); }
+
+        @keyframes pulse-green { from { box-shadow: 0 0 5px #22c55e; } to { box-shadow: 0 0 20px #22c55e; } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes slideDown { from { transform: translateY(-100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        @keyframes slideUp { from { transform: translateY(100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        
+        @keyframes growBar { 
+            from { height: 0%; } 
+            to { height: var(--target-height); } 
+        }
+
+        .slide-down-anim { animation: slideDown 0.6s ease-out forwards; }
+        .slide-up-anim { animation: slideUp 0.6s ease-out forwards; }
+
+        .confetti { position: absolute; width: 10px; height: 10px; background-color: #f00; animation: fall linear forwards; }
+        @keyframes fall { to { transform: translateY(100vh) rotate(720deg); } }
+
+        .glass-panel { background: rgba(0, 10, 30, 0.85); backdrop-filter: blur(4px); border: 1px solid rgba(255, 255, 255, 0.2); box-shadow: 0 4px 6px rgba(0, 0, 0, 0.5); }
+        .dialog-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85); z-index: 100; display: flex; align-items: center; justify-content: center; }
+        .dialog-box { background: linear-gradient(135deg, #1e3a8a, #020617); border: 2px solid #d4af37; padding: 20px; border-radius: 12px; max-width: 95%; width: 500px; text-align: center; box-shadow: 0 0 30px rgba(212, 175, 55, 0.4); animation: fadeIn 0.3s ease-out; }
+    
+        /* Bar Poll Styles */
+        .poll-bar {
+            width: 32px;
+            background: linear-gradient(to top, #1e40af, #3b82f6, #60a5fa);
+            border: 1px solid #d4af37;
+            border-bottom: none;
+            border-radius: 4px 4px 0 0;
+            position: relative;
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.6);
+            min-height: 2px;
+        }
+
+        /* Particle Box Styles */
+        #particle-zoom-box {
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 140px;
+            height: 180px;
+            z-index: 40;
+            display: none;
+            flex-direction: column;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 2px solid #64748b;
+            background: #000;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+        }
+        #particle-canvas { width: 100%; height: 140px; background: #050505; }
+        .zoom-label { background: #1e3b8a; color: #d4af37; font-size: 9px; font-weight: 800; text-align: center; padding: 4px; border-top: 1px solid #d4af37; text-transform: uppercase; letter-spacing: 1px; }
+
+        /* Categorization Styles */
+        .sorting-item {
+            cursor: grab;
+            padding: 8px 12px;
+            background: #1e293b;
+            border: 1px solid #475569;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            color: white;
+            transition: all 0.2s;
+            margin: 4px;
+            display: inline-block;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        .sorting-item:hover { border-color: #d4af37; transform: translateY(-2px); }
+        .sorting-item.wrong { border-color: #ef4444; background: #450a0a; box-shadow: 0 0 8px #ef4444; }
+        .sorting-item.dragging { opacity: 0.5; }
+        
+        .sorting-container {
+            min-height: 120px;
+            border: 2px dashed #334155;
+            background: rgba(15, 23, 42, 0.6);
+            border-radius: 8px;
+            padding: 10px;
+            transition: background 0.3s;
+            display: flex;
+            flex-wrap: wrap;
+            align-content: flex-start;
+        }
+        .sorting-container.drag-over { background: rgba(30, 58, 138, 0.4); border-color: #3b82f6; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <!-- Particle Zoom Box -->
+    <div id="particle-zoom-box" class="interactive">
+        <canvas id="particle-canvas"></canvas>
+        <div class="zoom-label">Particle Zoom</div>
+        <div id="particle-status" class="bg-black text-[8px] text-white text-center py-1 font-mono uppercase">Scanning...</div>
+    </div>
+
+    <div id="ui-layer">
+        <div class="relative w-full h-1/4 p-2">
+            <!-- Left Controls -->
+            <div id="lifeline-ui" class="absolute top-2 left-2 z-30 slide-down-anim">
+                <div class="bg-black bg-opacity-70 border-l-4 border-yellow-500 pl-3 pr-4 py-1 rounded-r-lg shadow-lg">
+                    <h1 class="text-base md:text-xl font-black text-yellow-500 italic leading-tight" style="font-family: 'Arial Black', sans-serif;">CIRCUIT<br>TO WIN IT!</h1>
+                </div>
+                <div class="mt-4 flex flex-col gap-3 interactive pl-1">
+                    <button id="life-5050" class="lifeline-btn" onclick="useLifeline('5050')" title="50:50"><span class="text-white font-bold text-xs">50:50</span></button>
+                    <button id="life-phone" class="lifeline-btn" onclick="useLifeline('phone')" title="Call a Friend"><i class="fas fa-phone text-white text-xs"></i></button>
+                    <button id="life-audience" class="lifeline-btn" onclick="useLifeline('audience')" title="Ask Audience"><i class="fas fa-users text-white text-xs"></i></button>
+                </div>
+            </div>
+
+            <!-- Right Money Ladder -->
+            <div id="ladder-ui" class="absolute top-2 right-2 z-30 slide-down-anim min-w-[90px] md:min-w-[120px]">
+                <div class="bg-black bg-opacity-80 border border-yellow-700 rounded p-1 shadow-lg">
+                    <div id="ladder-container" class="flex flex-col-reverse"></div>
+                </div>
+            </div>
+
+            <!-- Top Centered Question Box -->
+            <div id="question-ui" class="absolute top-0 left-0 w-full flex flex-col items-center z-20 pointer-events-none">
+                <div class="mt-14 md:mt-4 w-full max-w-xl px-4 slide-down-anim">
+                    <div class="glass-panel border-2 border-gray-400 rounded-xl px-4 py-2 md:px-6 md:py-3 text-center relative shadow-2xl">
+                        <div class="text-[9px] md:text-[10px] uppercase tracking-[0.3em] text-yellow-500 font-black mb-1 opacity-80">Current Question</div>
+                        <h2 id="question-text" class="text-xs md:text-base font-bold text-white leading-snug drop-shadow-md">Loading Question...</h2>
+                        <div class="text-blue-300 text-[9px] md:text-[11px] mt-1 italic animate-pulse">Choose objects to test on the circuit board below.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Controls -->
+        <div id="choice-ui" class="w-full pb-4 px-2 flex flex-col items-center gap-2 slide-up-anim z-30">
+            <!-- Feedback Message -->
+            <div id="feedback-container" class="h-12 flex items-center justify-center pointer-events-none">
+                <div id="feedback-msg" class="hidden text-[10px] md:text-sm font-black text-white px-4 py-1 rounded-full bg-black bg-opacity-70 border border-blue-600 shadow-xl">TESTING...</div>
+            </div>
+
+            <div class="h-12 flex items-end">
+                <button id="lock-btn" class="hidden interactive bg-gradient-to-r from-yellow-600 to-yellow-500 text-black font-black py-2 md:py-3 px-8 md:px-10 rounded-full border-2 border-white shadow-xl transform transition hover:scale-105" onclick="submitCurrentSelection()">🔒 Lock Final Answer</button>
+            </div>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2 w-full max-w-4xl mx-auto interactive">
+                <button id="btn-0" class="hex-btn h-11 md:h-14 group" onclick="selectOption(0)"><span class="text-yellow-500 font-bold mr-3 text-sm md:text-lg">A:</span><span id="label-0" class="text-[10px] md:text-base">Option A</span></button>
+                <button id="btn-1" class="hex-btn h-11 md:h-14 group" onclick="selectOption(1)"><span class="text-yellow-500 font-bold mr-3 text-sm md:text-lg">B:</span><span id="label-1" class="text-[10px] md:text-base">Option B</span></button>
+                <button id="btn-2" class="hex-btn h-11 md:h-14 group" onclick="selectOption(2)"><span class="text-yellow-500 font-bold mr-3 text-lg">C:</span><span id="label-2" class="text-[10px] md:text-base">Option C</span></button>
+                <button id="btn-3" class="hex-btn h-11 md:h-14 group" onclick="selectOption(3)"><span class="text-yellow-500 font-bold mr-3 text-lg">D:</span><span id="label-3" class="text-[10px] md:text-base">Option D</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Price Vault Challenge Overlay -->
+    <div id="sorting-overlay" class="hidden absolute inset-0 bg-black bg-opacity-95 z-50 flex flex-col items-center p-4 md:p-8 text-center overflow-y-auto interactive">
+        <h2 class="text-3xl md:text-4xl font-black text-yellow-500 mb-2 uppercase tracking-widest">Price Vault Challenge</h2>
+        <p class="text-blue-200 text-sm md:text-base mb-6 max-w-2xl">The vault door is sealed. To claim your ₱1,000,000, you must categorize all laboratory materials used in today's tests.</p>
+        
+        <!-- Target Boxes -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-4xl mb-8">
+            <div class="flex flex-col gap-2">
+                <h3 class="text-sm font-bold text-green-500 uppercase tracking-tighter">⚡ Conductors</h3>
+                <div id="sorting-conductors" class="sorting-container flex-grow h-48 border-green-500 border-opacity-40" ondragover="allowDrop(event)" ondrop="handleDrop(event, 'conductors')"></div>
+            </div>
+            <div class="flex flex-col gap-2">
+                <h3 class="text-sm font-bold text-red-500 uppercase tracking-tighter">🛡️ Insulators</h3>
+                <div id="sorting-insulators" class="sorting-container flex-grow h-48 border-red-500 border-opacity-40" ondragover="allowDrop(event)" ondrop="handleDrop(event, 'insulators')"></div>
+            </div>
+        </div>
+
+        <!-- Material Bank -->
+        <div class="w-full max-w-4xl flex flex-col gap-2 mb-8">
+            <h3 class="text-xs font-bold text-gray-400 uppercase tracking-[0.2em]">Material Bank</h3>
+            <div id="sorting-bank" class="sorting-container min-h-[100px] border-white border-opacity-20 justify-center" ondragover="allowDrop(event)" ondrop="handleDrop(event, 'bank')"></div>
+        </div>
+
+        <div class="flex flex-col items-center gap-2">
+            <div id="sorting-error-msg" class="text-red-500 text-sm font-bold h-6"></div>
+            <button onclick="submitSortingChallenge()" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-12 rounded-lg text-xl shadow-lg border border-blue-400 transition transform hover:scale-105">CLAIM THE PRIZE</button>
+        </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <div id="start-overlay" class="absolute inset-0 bg-black z-50 flex flex-col items-center justify-center interactive p-6 text-center">
+        <div class="mb-6 p-6 border-4 border-yellow-500 rounded-full w-32 h-32 md:w-40 md:h-40 flex items-center justify-center shadow-[0_0_50px_rgba(234,179,8,0.5)] bg-gray-900">
+            <span class="text-6xl md:text-7xl">⚡</span>
+        </div>
+        <h1 class="text-4xl md:text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 via-yellow-200 to-yellow-400 mb-2">CIRCUIT<br>TO WIN IT!</h1>
+        <p class="text-blue-200 text-base md:text-xl mb-8 max-w-md">Analyze the scenarios. Test the materials. Lock in your final answer. Win 1,000,000.</p>
+        
+        <div class="flex flex-col gap-4">
+            <button onclick="startGame()" class="interactive bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-10 rounded-lg text-lg md:text-xl shadow-lg border border-blue-400">Let's Play</button>
+        </div>
+    </div>
+
+    <!-- Modals -->
+    <div id="dialog-modal" class="hidden dialog-overlay" onclick="closeDialog()">
+        <div class="dialog-box" onclick="event.stopPropagation()">
+            <h3 id="dialog-title" class="text-yellow-500 text-xl font-bold mb-4 uppercase tracking-widest">TITLE</h3>
+            <div id="dialog-content" class="text-white text-lg mb-6 flex flex-col items-center overflow-x-hidden">Content</div>
+            <button onclick="closeDialog()" class="bg-blue-600 px-6 py-2 rounded text-white font-bold hover:bg-blue-500 w-full md:w-auto">CLOSE</button>
+        </div>
+    </div>
+
+    <div id="explanation-modal" class="hidden dialog-overlay">
+        <div class="dialog-box flex flex-col items-center border-4" id="exp-box">
+            <h2 id="exp-title" class="text-3xl font-black mb-2 text-white uppercase">RESULT</h2>
+            <div id="exp-img-container" class="w-full h-32 bg-gray-800 mb-4 rounded-lg overflow-hidden flex items-center justify-center border border-gray-600 relative">
+                <div id="exp-emoji" class="text-7xl animate-bounce">⚡</div>
+            </div>
+            <p id="exp-text" class="text-blue-100 text-sm md:text-base mb-6 text-center leading-relaxed px-2">Explanation.</p>
+            <button id="exp-btn" class="bg-yellow-600 px-8 py-3 rounded-lg text-black font-bold text-xl hover:bg-yellow-500 shadow-lg transition transform hover:scale-105">CONTINUE</button>
+        </div>
+    </div>
+
+    <div id="end-overlay" class="hidden absolute inset-0 bg-black bg-opacity-95 z-50 flex flex-col items-center justify-center interactive p-6 text-center overflow-y-auto">
+        <h2 id="end-title" class="text-4xl md:text-6xl font-black text-yellow-500 mb-4 uppercase">CHAMPION!</h2>
+        <div id="final-prize-display" class="bg-gray-800 p-6 rounded-xl border-2 border-yellow-500 mb-6 shadow-2xl">
+            <p class="text-gray-400 text-sm uppercase tracking-widest mb-1">Total Winnings</p>
+            <p id="end-score" class="text-4xl md:text-5xl font-black text-yellow-400">₱0</p>
+        </div>
+
+        <div class="max-w-2xl bg-gray-900 border border-blue-900 p-6 rounded-xl text-left mb-8 shadow-inner">
+            <h3 class="text-2xl font-bold text-blue-400 mb-4 text-center border-b border-blue-900 pb-2">SCIENCE RECAP</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <h4 class="text-green-400 font-bold text-lg mb-1 uppercase tracking-tighter">⚡ Conductors</h4>
+                    <p class="text-gray-300 text-sm leading-relaxed">
+                        Materials like <span class="text-white font-bold underline">Gold, Brass, and Silver</span> allow electricity to pass easily. They have free electrons that flow through the circuit.
+                    </p>
+                </div>
+                <div>
+                    <h4 class="text-red-400 font-bold text-lg mb-1 uppercase tracking-tighter">🛡️ Insulators</h4>
+                    <p class="text-gray-300 text-sm leading-relaxed">
+                        Materials like <span class="text-white font-bold underline">Rubber, Plastic, and Wood</span> block the flow of electrons. They are used for safety to stop electrical flow.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <button onclick="finishGame()" class="interactive bg-green-600 hover:bg-green-500 text-white font-bold py-3 px-12 rounded-lg text-xl shadow-lg transition">FINISH</button>
+    </div>
+
+    <script>
+        // --- DATA ---
+        const moneyTree = [1000, 2000, 3000, 5000, 10000, 20000, 50000, 100000, 250000, 500000, 1000000];
+        const materialLib = {
+            'piso': { name: "1 Peso Coin", type: "Metal", color: 0xffffff, metal: 1.0, rough: 0.2, shape: 'coin', cond: true },
+            'spoon': { name: "Eating Spoon", type: "Metal", color: 0xffffff, metal: 1.0, rough: 0.1, shape: 'spoon', cond: true },
+            'gold': { name: "Ring", type: "Gold", color: 0xffd700, metal: 1.0, rough: 0.1, shape: 'torus', cond: true },
+            'nail': { name: "Nail", type: "Iron", color: 0x888888, metal: 1.0, rough: 0.4, shape: 'nail', cond: true },
+            'clip': { name: "Paper Clip", type: "Metal", color: 0xaaaaaa, metal: 1.0, rough: 0.3, shape: 'clip', cond: true },
+            'key': { name: "House Key", type: "Brass", color: 0xeebb00, metal: 1.0, rough: 0.3, shape: 'key', cond: true },
+            'rubber': { name: "Rubber Eraser", type: "Rubber", color: 0xff6b6b, metal: 0.0, rough: 0.9, shape: 'rubber', cond: false },
+            'wood': { name: "Pencil Fragment", type: "Wood", color: 0x8b5a2b, metal: 0.0, rough: 1.0, shape: 'stick', cond: false },
+            'plastic': { name: "Bottle Cap", type: "Plastic", color: 0x3b82f6, metal: 0.1, rough: 0.2, shape: 'cylinder_cap', cond: false },
+            'glass': { name: "Marble", type: "Glass", color: 0xaaccff, metal: 0.1, rough: 0.0, shape: 'sphere', opacity: 0.6, cond: false },
+            'cloth': { name: "Handkerchief", type: "Cotton", color: 0xffffff, metal: 0.0, rough: 1.0, shape: 'cloth', cond: false },
+            'leaf': { name: "Leaf", type: "Plant Material", color: 0x4ade80, metal: 0.0, rough: 0.8, shape: 'leaf', cond: false }
+        };
+
+        const questions = [
+            { q: "A flashlight's connection is broken. Which of these small items from your desk can you use to bridge the gap and make the light turn on?", type: 'find_conductor', pool: ['piso', 'rubber', 'wood', 'plastic'], correctEx: "Excellent. Metals are conductors that let electricity flow to the bulb.", wrongEx: "Incorrect. That material is an insulator and blocks the flow of electricity.", emoji: "🔦🪙" },
+            { q: "An electrician needs to handle live wires safely. Which of these materials is the best choice for their protective gloves to stop a shock?", type: 'find_insulator', pool: ['spoon', 'nail', 'gold', 'rubber'], correctEx: "Correct. Rubber is a strong insulator that stops current from reaching the hands.", wrongEx: "Dangerous. That is a conductor; electricity would pass right through it.", emoji: "🧤⚡" },
+            { q: "You are making a simple science circuit but ran out of wire. Which of these keychain objects will allow electricity to pass through it?", type: 'find_conductor', pool: ['key', 'glass', 'cloth', 'leaf'], correctEx: "Correct. Brass and other metals have free electrons that carry electrical current.", wrongEx: "Incorrect. This material does not have the properties needed to conduct electricity.", emoji: "🔬🔑" },
+            { q: "A circuit designer wants to build a switch that stops the electricity completely when it is turned off. Which material should they use inside the switch?", type: 'find_insulator', pool: ['clip', 'piso', 'nail', 'plastic'], correctEx: "Correct. Plastic is a non-conductor, making it perfect for stopping electrical flow.", wrongEx: "Incorrect. A conductor would keep the circuit closed, and the electricity would never stop.", emoji: "💡🛑" },
+            { q: "Lightning rods help protect houses by giving electricity a fast and easy path to the ground. Which material is best suited for this task?", type: 'find_conductor', pool: ['spoon', 'wood', 'rubber', 'glass'], correctEx: "Correct. Metal rods provide the easiest path for high-energy electricity to travel.", wrongEx: "Warning. An insulator would resist the energy, which could cause a fire or explosion.", emoji: "🌩️🥄" },
+            { q: "If you needed to safely cover an exposed electrical outlet to prevent a disaster, which of these dry materials will NOT carry a current?", type: 'find_insulator', pool: ['gold', 'piso', 'key', 'wood'], correctEx: "Correct. Dry wood acts as an insulator and keeps the electrical path broken.", wrongEx: "No. Metals would allow the current to travel, creating a short circuit.", emoji: "👶🪵" },
+            { q: "Why are the wires in your house covered in a colorful wrapper? Choose the material that makes the wire safe for you to touch.", type: 'find_insulator', pool: ['clip', 'nail', 'spoon', 'rubber'], correctEx: "Correct. Insulators like rubber keep the electricity inside the wire and away from you.", wrongEx: "Incorrect. If the wrapper were a conductor, it would not protect you from a shock.", emoji: "🔌🛡️" },
+            { q: "Some computer parts use a very expensive material to make sure the connection is perfect and never rusts. Which of these is the most reliable choice?", type: 'find_conductor', pool: ['gold', 'glass', 'plastic', 'leaf'], correctEx: "Correct. Gold is a highly effective conductor and does not corrode or rust.", wrongEx: "Incorrect. You need a material that lets electricity flow, not one that stops it.", emoji: "💻🥇" },
+            { q: "A battery holder spring is broken. You need a small metal object to bridge the gap and power your radio. Which one should you pick?", type: 'find_conductor', pool: ['clip', 'cloth', 'wood', 'rubber'], correctEx: "Correct. The metal in a paper clip allows the radio to receive power from the battery.", wrongEx: "Incorrect. Insulators will not complete the loop needed for the radio to turn on.", emoji: "📺📎" },
+            { q: "High-voltage lines on power poles are held up by special supports that must prevent electricity from leaking into the pole. Which material is best?", type: 'find_insulator', pool: ['key', 'nail', 'piso', 'glass'], correctEx: "Correct. Glass and ceramic are excellent insulators used for supporting power lines.", wrongEx: "Lethal mistake. Metal would conduct the high voltage directly down the pole.", emoji: "🐦🪁" },
+            { q: "FINAL CHALLENGE: To unlock the grand prize, you must complete the high-voltage loop. Which material allows the electrons to finish their journey?", type: 'find_conductor', pool: ['spoon', 'rubber', 'plastic', 'wood'], correctEx: "Correct. The metal completes the path, allowing the prize vault to open!", wrongEx: "Mission failed. An insulator stops the flow of energy at the final step.", emoji: "⚡🔋" }
+        ];
+
+        // --- STATE ---
+        const state = { currentLevel: 0, activeObjects: [], testerSlot: null, selectedIndex: -1, canInteract: false, isTesting: false, beatInterval: null, lifelines: { '5050': true, 'phone': true, 'audience': true } };
+
+        const particleState = { ctx: null, canvas: null, particles: [], atoms: [], active: false, isConductor: false, animationId: null };
+
+        let audioCtx;
+        function initAudio() { if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if(audioCtx.state === 'suspended') audioCtx.resume(); }
+        
+        function startSuspenseSound() {
+            if(!audioCtx) return;
+            if(state.beatInterval) stopSuspenseSound();
+            const notes = [329.63, 392.00, 493.88, 392.00, 329.63, 261.63, 293.66, 246.94];
+            let noteIdx = 0;
+            state.beatInterval = setInterval(() => {
+                const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+                osc.type = 'triangle'; osc.frequency.value = notes[noteIdx % notes.length];
+                gain.gain.setValueAtTime(0.05, audioCtx.currentTime); // LOUDER
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.6); noteIdx++;
+            }, 400);
+        }
+
+        function stopSuspenseSound() { if(state.beatInterval) { clearInterval(state.beatInterval); state.beatInterval = null; } }
+        
+        function playSoundEffect(name) {
+            if(!audioCtx) return;
+            const now = audioCtx.currentTime;
+            if(name === 'select') { 
+                const osc = audioCtx.createOscillator(); osc.type = 'square'; 
+                osc.frequency.setValueAtTime(440, now); osc.frequency.exponentialRampToValueAtTime(880, now+0.1); 
+                const gain = audioCtx.createGain(); 
+                gain.gain.setValueAtTime(0.04, now); // LOWER
+                osc.connect(gain); gain.connect(audioCtx.destination); 
+                osc.start(); osc.stop(now+0.1); 
+            }
+            else if(name === 'win') { 
+                [523.25, 659.25, 783.99].forEach((f,i) => { 
+                    const osc = audioCtx.createOscillator(); osc.type = 'square'; osc.frequency.value = f; 
+                    const gain = audioCtx.createGain(); 
+                    gain.gain.setValueAtTime(0.04, now+i*0.1); // LOWER
+                    osc.connect(gain); gain.connect(audioCtx.destination); 
+                    osc.start(now+i*0.1); osc.stop(now+i*0.1+0.4); 
+                }); 
+            }
+            else if(name === 'lose') { 
+                const osc = audioCtx.createOscillator(); osc.type = 'sawtooth'; 
+                osc.frequency.setValueAtTime(150, now); osc.frequency.linearRampToValueAtTime(50, now+0.5); 
+                const gain = audioCtx.createGain(); 
+                gain.gain.setValueAtTime(0.08, now); // LOWER
+                osc.connect(gain); gain.connect(audioCtx.destination); 
+                osc.start(); osc.stop(now+0.5); 
+            }
+        }
+
+        // --- THREE.JS SETUP ---
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x020b1c, 0.05);
+        const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 7, 15); camera.lookAt(0, 0, 0);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.3); scene.add(ambientLight);
+        const spotLight = new THREE.SpotLight(0xffffff, 1.2); spotLight.position.set(0, 15, 5); spotLight.castShadow = true; scene.add(spotLight);
+        const rimLight = new THREE.PointLight(0x3b82f6, 3, 20); rimLight.position.set(0, 3, -5); scene.add(rimLight);
+
+        const matBulbOff = new THREE.MeshPhongMaterial({ color: 0x555555, transparent: true, opacity: 0.9 });
+        const matBulbOn = new THREE.MeshPhongMaterial({ color: 0xffff00, emissive: 0xffff00, emissiveIntensity: 4 });
+        let bulbMesh, bulbLight;
+
+        function createEnvironment() {
+            const floor = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 1, 64), new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 1.0, metalness: 0.0 }));
+            floor.position.y = -3; floor.receiveShadow = true; scene.add(floor);
+            const tester = new THREE.Group(); tester.position.y = 1.5;
+            const stand = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3, 0.5, 32), new THREE.MeshStandardMaterial({color: 0x111827})); stand.position.y = -1.5; tester.add(stand);
+            const board = new THREE.Mesh(new THREE.BoxGeometry(4, 0.2, 3), new THREE.MeshStandardMaterial({color: 0x1f2937})); board.position.y = -1.2; tester.add(board);
+            const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.2, 16), new THREE.MeshStandardMaterial({ color: 0xfacc15 })); bat.rotation.z = Math.PI/2; bat.position.set(-1.2, -0.8, -0.5); tester.add(bat);
+            const bHolder = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 16), new THREE.MeshStandardMaterial({color: 0x111827})); bHolder.position.set(1.2, -1.0, -0.5); tester.add(bHolder);
+            bulbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 32), matBulbOff); bulbMesh.position.set(1.2, -0.5, -0.5); tester.add(bulbMesh);
+            bulbLight = new THREE.PointLight(0xffff00, 0, 8); bulbLight.position.set(1.2, -0.5, -0.5); tester.add(bulbLight);
+            const matWire = new THREE.MeshStandardMaterial({ color: 0xff4444, roughness: 0.4 });
+            const w1 = createTube([-1.8, -0.8, -0.5], [-1.8, -1.1, 0.5], [-0.8, -1.1, 1], matWire); tester.add(w1);
+            const w2 = createTube([1.2, -1.1, -0.5], [1.2, -1.1, 0.5], [0.8, -1.1, 1], matWire); tester.add(w2);
+            const w3 = createTube([-0.6, -0.8, -0.5], [0, -1.1, -0.8], [1.2, -1.1, -0.5], matWire); tester.add(w3);
+            const matGold = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.1 });
+            const pad1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.5), matGold); pad1.position.set(-0.8, -1.1, 1); tester.add(pad1);
+            const pad2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.5), matGold); pad2.position.set(0.8, -1.1, 1); tester.add(pad2);
+            scene.add(tester);
+            const pods = [{x:-4, z:1}, {x:-2.5, z:3}, {x:2.5, z:3}, {x:4, z:1}];
+            pods.forEach(p => {
+                const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1, 3, 16), new THREE.MeshStandardMaterial({ color: 0x1e3a8a, metalness: 0.5, roughness: 0.2 })); pod.position.set(p.x, -1.5, p.z); scene.add(pod);
+                const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.05, 8, 32), new THREE.MeshBasicMaterial({color: 0x60a5fa})); ring.rotation.x = Math.PI/2; ring.position.set(p.x, 0, p.z); scene.add(ring);
+            });
+        }
+
+        function createTube(p1, p2, p3, mat) {
+            const path = new THREE.CatmullRomCurve3([new THREE.Vector3(...p1), new THREE.Vector3(...p2), new THREE.Vector3(...p3)]);
+            return new THREE.Mesh(new THREE.TubeGeometry(path, 8, 0.05, 8, false), mat);
+        }
+
+        function createCoinTexture() {
+            const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createRadialGradient(256, 256, 100, 256, 256, 250);
+            grad.addColorStop(0, '#eeeeee'); grad.addColorStop(1, '#999999');
+            ctx.fillStyle = grad; ctx.fillRect(0,0,512,512);
+            ctx.beginPath(); ctx.arc(256, 256, 240, 0, Math.PI * 2); ctx.lineWidth = 15; ctx.strokeStyle = '#777777'; ctx.stroke();
+            ctx.fillStyle = '#888888'; ctx.beginPath();
+            ctx.moveTo(220, 420); ctx.lineTo(220, 350); ctx.quadraticCurveTo(180, 300, 200, 200); ctx.quadraticCurveTo(220, 120, 280, 120); ctx.quadraticCurveTo(320, 120, 320, 160); ctx.quadraticCurveTo(330, 180, 340, 200); ctx.lineTo(350, 210); ctx.lineTo(340, 220); ctx.quadraticCurveTo(345, 230, 340, 240); ctx.quadraticCurveTo(330, 260, 320, 270); ctx.lineTo(300, 300); ctx.lineTo(300, 420); ctx.fill();
+            ctx.fillStyle = '#555555'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.font = 'bold 24px Arial'; ctx.fillText("REPUBLIKA NG PILIPINAS", 256, 80); ctx.font = 'bold 120px Arial'; ctx.fillText("1", 150, 256); ctx.font = 'bold 40px Arial'; ctx.fillText("PISO", 150, 320);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function addOutline(mesh) { const outline = new THREE.Mesh(mesh.geometry.clone(), new THREE.MeshBasicMaterial({ color: 0xffaa00, side: THREE.BackSide })); outline.scale.set(1.05, 1.05, 1.05); mesh.add(outline); }
+
+        function generateObject(key) {
+            const data = materialLib[key];
+            const g = new THREE.Group();
+            let m;
+            const mat = new THREE.MeshStandardMaterial({ color: data.color, metalness: data.metal || 0, roughness: data.rough || 0.5 });
+            if (key === 'piso') m = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.1, 32), [mat, new THREE.MeshStandardMaterial({color: 0xffffff, map:createCoinTexture()}), new THREE.MeshStandardMaterial({color: 0xffffff, map:createCoinTexture()})]);
+            else if (key === 'spoon') {
+                m = new THREE.Group(); const sMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.9, roughness: 0.2 });
+                const h = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.04, 2.0, 16), sMat); h.rotation.z = Math.PI/2; h.position.x = -0.2; m.add(h);
+                const b = new THREE.Mesh(new THREE.SphereGeometry(0.4, 32, 16, 0, Math.PI*2, 0, Math.PI/2), sMat); b.scale.set(1.4, 1, 0.6); b.position.x = 0.9; b.rotation.x = Math.PI; m.add(b);
+            } else if (key === 'clip') {
+                const points = [new THREE.Vector3(0.05,0.1,0), new THREE.Vector3(0.05,-0.5,0), new THREE.Vector3(0.15,-0.7,0), new THREE.Vector3(0.35,-0.5,0), new THREE.Vector3(0.35,0.5,0), new THREE.Vector3(0.2,0.8,0), new THREE.Vector3(-0.2,0.8,0), new THREE.Vector3(-0.35,0.5,0), new THREE.Vector3(-0.35,-0.6,0), new THREE.Vector3(-0.2,-0.9,0), new THREE.Vector3(0.2,-0.9,0), new THREE.Vector3(0.4,-0.6,0)];
+                const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 64, 0.03, 8, false); geo.center();
+                m = new THREE.Mesh(geo, mat); m.rotation.x = Math.PI/2; m.scale.set(1.5, 1.3, 1.2);
+            } else if (key === 'rubber') {
+                m = new THREE.Group();
+                const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.4, 0.8), new THREE.MeshStandardMaterial({color: 0xff6b6b, roughness: 0.9})); r1.position.z = 0.2; m.add(r1);
+                const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.4, 0.4), new THREE.MeshStandardMaterial({color: 0x708090, roughness: 0.9})); r2.position.z = -0.4; m.add(r2);
+            } else if (key === 'gold') { m = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.08, 16, 32), mat); m.rotation.x = Math.PI/2; }
+            else if (key === 'key') {
+                m = new THREE.Group(); const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.8, 12), mat); stem.rotation.z = Math.PI/2; stem.position.x = 0; 
+                const ring = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.08, 12, 24), mat); ring.position.x = -1.1; 
+                const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.1), mat); tooth.position.set(0.6, -0.1, 0); m.add(ring, stem, tooth);
+            } else if (key === 'nail' || key === 'wood' || key === 'stick') {
+                m = new THREE.Group(); const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.03, 2.0, 12), mat); shaft.rotation.z = Math.PI/2; m.add(shaft);
+                if(key === 'nail') { const head = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12), mat); head.rotation.z = Math.PI/2; head.position.x = -1.0; m.add(head); }
+            } else if (key === 'leaf') {
+                const shape = new THREE.Shape(); shape.moveTo(-1.1, 0); shape.quadraticCurveTo(0, 0.8, 1.1, 0); shape.quadraticCurveTo(0, -0.8, -1.1, 0);
+                m = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({color: 0x4ade80, side: THREE.DoubleSide, roughness: 0.8})); m.rotation.x = -Math.PI/2;
+            } else if (key === 'cloth') m = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 1.2), new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1.0}));
+            else if (data.shape === 'cylinder_cap') m = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.15, 32), mat); 
+            else if (data.shape === 'sphere') m = new THREE.Mesh(new THREE.SphereGeometry(0.4, 32, 32), mat);
+            else m = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.4, 1.2), mat);
+            if (m.isMesh) addOutline(m); else m.children.forEach(c => addOutline(c));
+            g.add(m); return g;
+        }
+
+        // --- PARTICLE ZOOM LOGIC ---
+        function initParticleZoom() {
+            particleState.canvas = document.getElementById('particle-canvas');
+            particleState.ctx = particleState.canvas.getContext('2d');
+            particleState.canvas.width = 140; particleState.canvas.height = 140;
+            particleState.atoms = [];
+            for(let y=25; y<=115; y+=45) { for(let x=25; x<=115; x+=45) { particleState.atoms.push({x, y}); } }
+            particleState.particles = [];
+            for(let i=0; i<15; i++) { particleState.particles.push({ x: Math.random() * 120 + 10, y: Math.random() * 120 + 10, atomIdx: Math.floor(Math.random() * particleState.atoms.length), angle: Math.random() * Math.PI * 2, speed: 0.015 }); }
+        }
+
+        function updateParticles() {
+            if(!particleState.active) return;
+            const { ctx, canvas, atoms, particles, isConductor } = particleState;
+            ctx.clearRect(0,0, canvas.width, canvas.height);
+            ctx.fillStyle = '#050505'; ctx.fillRect(0,0, 140, 140);
+            atoms.forEach(a => { ctx.beginPath(); ctx.arc(a.x, a.y, 10, 0, Math.PI*2); ctx.fillStyle = isConductor ? '#1e40af' : '#450a0a'; ctx.fill(); ctx.strokeStyle = isConductor ? '#60a5fa' : '#ef4444'; ctx.lineWidth = 1; ctx.stroke(); });
+            particles.forEach(p => {
+                if(isConductor) { p.x += 0.5; if(p.x > 140) p.x = 0; p.y += Math.sin(p.x/20) * 0.2; if(p.y < 5) p.y = 5; if(p.y > 135) p.y = 135; } 
+                else { const atom = atoms[p.atomIdx]; p.angle += p.speed; p.x = atom.x + Math.cos(p.angle) * 14; p.y = atom.y + Math.sin(p.angle) * 14; }
+                ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, Math.PI*2); ctx.fillStyle = '#facc15'; ctx.fill(); ctx.shadowBlur = 4; ctx.shadowColor = '#facc15';
+            });
+            ctx.shadowBlur = 0; particleState.animationId = requestAnimationFrame(updateParticles);
+        }
+
+        function showParticleZoom(isConductor) {
+            if (particleState.animationId) cancelAnimationFrame(particleState.animationId);
+            particleState.active = true; particleState.isConductor = isConductor;
+            document.getElementById('particle-zoom-box').style.display = 'flex';
+            const status = document.getElementById('particle-status');
+            status.innerText = isConductor ? "Free Electrons detected" : "Electrons are bound";
+            status.className = isConductor ? "bg-green-900 text-[8px] text-green-300 text-center py-1 font-mono uppercase" : "bg-red-900 text-[8px] text-red-300 text-center py-1 font-mono uppercase";
+            updateParticles();
+        }
+
+        function hideParticleZoom() { particleState.active = false; if (particleState.animationId) cancelAnimationFrame(particleState.animationId); document.getElementById('particle-zoom-box').style.display = 'none'; }
+
+        // --- GAME LOGIC ---
+
+        function initLevel() {
+            state.activeObjects.forEach(obj => scene.remove(obj.mesh)); state.activeObjects = [];
+            state.testerSlot = null; state.selectedIndex = -1; state.isTesting = false;
+            hideParticleZoom();
+            document.getElementById('explanation-modal').classList.add('hidden');
+            bulbMesh.material = matBulbOff; bulbLight.intensity = 0;
+            document.getElementById('lock-btn').classList.add('hidden');
+            document.getElementById('feedback-msg').classList.add('hidden');
+            [0,1,2,3].forEach(i => { const b = document.getElementById(`btn-${i}`); b.classList.remove('selected','correct','wrong'); b.style.opacity = '1'; b.disabled = false; });
+            startSuspenseSound();
+
+            if(state.currentLevel >= questions.length) {
+                initSortingLevel();
+                return;
+            }
+
+            const qData = questions[state.currentLevel];
+            document.getElementById('question-text').innerText = qData.q;
+            document.getElementById('ladder-container').innerHTML = moneyTree.map((amt, i) => {
+                let cls = 'ladder-row'; if (i === state.currentLevel) cls += ' active'; else if (i < state.currentLevel) cls += ' completed';
+                if (i === 3 || i === 7 || i === 10) cls += ' milestone';
+                return `<div class="${cls}"><span>₱</span><span>${amt.toLocaleString()}</span></div>`;
+            }).reverse().join('');
+
+            const poolKeys = qData.pool.sort(() => Math.random() - 0.5);
+            const podiums = [{x:-4,y:0.5,z:1}, {x:-2.5,y:0.5,z:3}, {x:2.5,y:0.5,z:3}, {x:4,y:0.5,z:1}];
+            poolKeys.forEach((key, idx) => {
+                const obj3d = generateObject(key); obj3d.position.set(podiums[idx].x, -5, podiums[idx].z); scene.add(obj3d);
+                moveObject(obj3d, new THREE.Vector3(podiums[idx].x, podiums[idx].y, podiums[idx].z));
+                const isCond = materialLib[key].cond;
+                const isCorrect = (qData.type === 'find_conductor' && isCond) || (qData.type === 'find_insulator' && !isCond);
+                state.activeObjects.push({ mesh: obj3d, key: key, data: materialLib[key], isConductor: isCond, isCorrect: isCorrect, homePos: new THREE.Vector3(podiums[idx].x, podiums[idx].y, podiums[idx].z), index: idx });
+                document.getElementById(`label-${idx}`).innerText = `${materialLib[key].name} (${materialLib[key].type})`;
+            });
+            state.canInteract = true;
+        }
+
+        function initSortingLevel() {
+            state.canInteract = false;
+            stopSuspenseSound();
+            document.getElementById('sorting-overlay').classList.remove('hidden');
+            const bank = document.getElementById('sorting-bank');
+            bank.innerHTML = "";
+            document.getElementById('sorting-conductors').innerHTML = "";
+            document.getElementById('sorting-insulators').innerHTML = "";
+            document.getElementById('sorting-error-msg').innerText = "";
+            const keys = Object.keys(materialLib).sort(() => Math.random() - 0.5);
+            keys.forEach(key => {
+                const m = materialLib[key];
+                const el = document.createElement('div');
+                el.className = "sorting-item";
+                el.draggable = true;
+                el.id = `sort-${key}`;
+                el.dataset.key = key;
+                el.innerText = `${m.name} (${m.type})`;
+                el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text', key); el.classList.add('dragging'); });
+                el.addEventListener('dragend', () => el.classList.remove('dragging'));
+                el.addEventListener('touchstart', (e) => { el.classList.add('dragging'); }, {passive: true});
+                el.addEventListener('touchend', (e) => { el.classList.remove('dragging'); }, {passive: true});
+                bank.appendChild(el);
+            });
+        }
+
+        function allowDrop(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+        function handleDrop(e, targetId) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('drag-over');
+            const key = e.dataTransfer.getData('text');
+            const el = document.getElementById(`sort-${key}`);
+            if (el) {
+                const targetContainer = document.getElementById(`sorting-${targetId}`);
+                targetContainer.appendChild(el);
+                el.classList.remove('wrong'); 
+            }
+        }
+
+        function submitSortingChallenge() {
+            const condItems = Array.from(document.getElementById('sorting-conductors').children);
+            const insItems = Array.from(document.getElementById('sorting-insulators').children);
+            const bankItems = Array.from(document.getElementById('sorting-bank').children);
+            const errorMsg = document.getElementById('sorting-error-msg');
+            if (bankItems.length > 0) { errorMsg.innerText = "Please sort all materials before submitting!"; return; }
+            let errors = 0;
+            condItems.forEach(el => { if (!materialLib[el.dataset.key].cond) { el.classList.add('wrong'); errors++; } else { el.classList.remove('wrong'); } });
+            insItems.forEach(el => { if (materialLib[el.dataset.key].cond) { el.classList.add('wrong'); errors++; } else { el.classList.remove('wrong'); } });
+            if (errors === 0) {
+                document.getElementById('sorting-overlay').classList.add('hidden');
+                const win = moneyTree[moneyTree.length - 1];
+                document.getElementById('end-score').innerText = `₱${win.toLocaleString()}`;
+                document.getElementById('end-overlay').classList.remove('hidden');
+                playSoundEffect('win'); fireConfetti();
+            } else { playSoundEffect('lose'); errorMsg.innerText = `${errors} items are incorrectly placed! Correct the items in red.`; }
+        }
+
+        function selectOption(index) {
+            if(!state.canInteract || state.isTesting) return;
+            playSoundEffect('select'); state.selectedIndex = index;
+            [0,1,2,3].forEach(i => document.getElementById(`btn-${i}`).classList.remove('selected'));
+            document.getElementById(`btn-${index}`).classList.add('selected');
+            const fb = document.getElementById('feedback-msg');
+            fb.classList.remove('hidden'); fb.innerText = "TESTING MATERIAL..."; fb.className = "text-[10px] md:text-xs font-black text-blue-200 animate-pulse px-6 py-1 rounded-full bg-black bg-opacity-80 border border-blue-500 shadow-lg";
+            if(state.testerSlot && state.testerSlot !== state.activeObjects[index]) {
+                moveObject(state.testerSlot.mesh, state.testerSlot.homePos, null, new THREE.Euler(0,0,0));
+                bulbMesh.material = matBulbOff; bulbLight.intensity = 0;
+            }
+            state.testerSlot = state.activeObjects[index]; state.isTesting = true;
+            moveObject(state.testerSlot.mesh, new THREE.Vector3(0, 0.45, 1), () => {
+                state.isTesting = false;
+                showParticleZoom(state.testerSlot.isConductor);
+                if(state.testerSlot.isConductor) { bulbMesh.material = matBulbOn; bulbLight.intensity = 2; fb.innerText = "CONDUCTOR DETECTED"; fb.className = "text-[10px] md:text-xs font-black text-green-400 px-6 py-1 rounded-full bg-black bg-opacity-90 border border-green-500 shadow-[0_0_15px_rgba(34,197,94,0.3)]"; } 
+                else { bulbMesh.material = matBulbOff; bulbLight.intensity = 0; fb.innerText = "INSULATOR DETECTED"; fb.className = "text-[10px] md:text-xs font-black text-red-400 px-6 py-1 rounded-full bg-black bg-opacity-90 border border-red-500 shadow-[0_0_15px_rgba(239,68,68,0.3)]"; }
+                document.getElementById('lock-btn').classList.remove('hidden');
+                document.getElementById('lock-btn').disabled = false;
+            }, new THREE.Euler(0,0,0));
+        }
+
+        function moveObject(mesh, targetPos, cb, targetRot) {
+            const startPos = mesh.position.clone(); const startRot = mesh.rotation.clone();
+            let p = 0;
+            const anim = () => {
+                p += 0.05;
+                if(p <= 1) {
+                    const ease = 1 - Math.pow(1-p, 2);
+                    mesh.position.lerpVectors(startPos, targetPos, ease);
+                    mesh.position.y += Math.sin(p * Math.PI) * 1.5; 
+                    if(targetRot) { mesh.rotation.x = THREE.MathUtils.lerp(startRot.x, targetRot.x, ease); mesh.rotation.y = THREE.MathUtils.lerp(startRot.y, targetRot.y, ease); mesh.rotation.z = THREE.MathUtils.lerp(startRot.z, targetRot.z, ease); }
+                    requestAnimationFrame(anim);
+                } else { mesh.position.copy(targetPos); if(targetRot) mesh.rotation.copy(targetRot); if(cb) cb(); }
+            };
+            anim();
+        }
+
+        function showExplanation(isCorrect, levelData) {
+            const modal = document.getElementById('explanation-modal'); modal.classList.remove('hidden');
+            document.getElementById('exp-emoji').innerText = levelData.emoji || "⚡";
+            if(isCorrect) {
+                document.getElementById('exp-title').innerText = "CORRECT!"; document.getElementById('exp-title').className = "text-3xl font-black mb-2 text-green-400";
+                document.getElementById('exp-box').style.borderColor = "#4ade80"; document.getElementById('exp-text').innerText = levelData.correctEx;
+                const btn = document.getElementById('exp-btn'); btn.innerText = "NEXT LEVEL"; btn.onclick = () => { state.currentLevel++; initLevel(); };
+            } else {
+                document.getElementById('exp-title').innerText = "WRONG ANSWER"; document.getElementById('exp-title').className = "text-3xl font-black mb-2 text-red-500";
+                document.getElementById('exp-box').style.borderColor = "#ef4444"; document.getElementById('exp-text').innerText = levelData.wrongEx;
+                let retryLevel = 0, label = "₱0";
+                if (state.currentLevel > 7) { retryLevel = 8; label = "₱100,000"; } else if (state.currentLevel > 3) { retryLevel = 4; label = "₱5,000"; }
+                const btn = document.getElementById('exp-btn'); btn.innerText = `RETRY FROM ${label}`; btn.onclick = () => { state.currentLevel = retryLevel; initLevel(); };
+            }
+        }
+
+        function submitCurrentSelection() {
+            if (state.selectedIndex === -1) return;
+            state.canInteract = false; stopSuspenseSound(); document.getElementById('lock-btn').disabled = true;
+            setTimeout(() => {
+                if(state.activeObjects[state.selectedIndex].isCorrect) { playSoundEffect('win'); fireConfetti(); setTimeout(() => showExplanation(true, questions[state.currentLevel]), 2000); } 
+                else { playSoundEffect('lose'); setTimeout(() => showExplanation(false, questions[state.currentLevel]), 2000); }
+            }, 1000);
+        }
+
+        function finishGame() {
+            window.parent.postMessage("complete", "*");
+        }
+
+        function useLifeline(type) {
+            if(!state.lifelines[type] || !state.canInteract) return;
+            state.lifelines[type] = false; document.getElementById(`life-${type}`).classList.add('used');
+            if(type === '5050') { 
+                const wrongIndices = state.activeObjects.map((o,i)=>i).filter(i=>!state.activeObjects[i].isCorrect).sort(()=>Math.random()-0.5).slice(0,2);
+                wrongIndices.forEach(idx => { document.getElementById(`btn-${idx}`).disabled = true; document.getElementById(`btn-${idx}`).style.opacity = '0.2'; state.activeObjects[idx].mesh.visible = false; });
+            } else if(type === 'phone') {
+                const cn = state.activeObjects.find(o=>o.isCorrect).data.name;
+                const contacts = [{ n: "Tita Baby (Teacher)", m: `Hello! I remember teaching this. It is the ${cn}!` }, { n: "Kuya Jobert (Electrician)", m: `Hello. I use these every day. The correct answer is the ${cn}.` }, { n: "Lola Remedios", m: `Hello. I believe the correct choice is the ${cn}.` }];
+                const c = contacts[Math.floor(Math.random()*contacts.length)];
+                showDialog(`Calling ${c.n}...`, `<span class="text-yellow-400 font-bold text-lg italic">"${c.m}"</span>`);
+            } else if(type === 'audience') { 
+                const cIdx = state.activeObjects.findIndex(o=>o.isCorrect); 
+                let p = [10,10,10,10]; p[cIdx] = 68 + Math.floor(Math.random()*12);
+                let rem = 100 - p[cIdx]; [0,1,2,3].forEach(i => { if(i!==cIdx) { let val = Math.floor(Math.random()*rem); p[i] = val; rem -= val; if(i===3) p[i]+=rem; } });
+                let chart = `<div class="text-center w-full"><p class="text-gray-400 text-[10px] mb-4 uppercase tracking-[0.3em]">Live Studio Feedback</p><div class="flex items-end justify-center h-48 gap-4 px-6 bg-black bg-opacity-60 rounded-xl py-4 border border-blue-900 shadow-inner">`;
+                p.forEach((val, i) => { chart += `<div class="flex flex-col items-center flex-1 h-full justify-end"><span class="text-[10px] text-gray-400 mb-1 font-black">${val}%</span><div class="poll-bar flex items-end justify-center overflow-hidden" style="height: ${val}%"><div class="w-full h-full bg-white opacity-20"></div></div><div class="bg-gray-900 border border-blue-900 w-8 h-8 rounded-full flex items-center justify-center mt-2 shadow-xl"><span class="font-black text-xs text-yellow-500">${['A','B','C','D'][i]}</span></div></div>`; });
+                chart += `</div></div>`; showDialog("Audience Poll Results", chart); 
+            }
+        }
+
+        function showDialog(t, c) { document.getElementById('dialog-title').innerHTML = t; document.getElementById('dialog-content').innerHTML = c; document.getElementById('dialog-modal').classList.remove('hidden'); }
+        function closeDialog() { document.getElementById('dialog-modal').classList.add('hidden'); }
+        function startGame() { initAudio(); initParticleZoom(); document.getElementById('start-overlay').style.display = 'none'; createEnvironment(); initLevel(); animate(); }
+        function animate() { requestAnimationFrame(animate); if(state.activeObjects) { const t = Date.now()*0.001; state.activeObjects.forEach(obj => { if(obj !== state.testerSlot && obj.mesh.visible) { obj.mesh.rotation.y = Math.sin(t + obj.index)*0.3; obj.mesh.position.y = obj.homePos.y + Math.sin(t*2+obj.index)*0.05; } }); } renderer.render(scene, camera); }
+        function fireConfetti() { for(let i=0; i<80; i++) { const el = document.createElement('div'); el.className = 'confetti'; el.style.left = Math.random()*100+'vw'; el.style.backgroundColor = ['#d4af37','#fff','#3b82f6'][Math.floor(Math.random()*3)]; el.style.animationDuration = (Math.random()*2+1)+'s'; document.body.appendChild(el); setTimeout(()=>el.remove(), 3000); } }
+        window.addEventListener('resize', () => { camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+    </script>
+</body>
+</html>
